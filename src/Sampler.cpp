@@ -5,16 +5,18 @@
 
 #include "Sampler.h"
 
-#include <Windows.h>
-#include <TlHelp32.h>
-#include <Pdh.h>
-#include <PdhMsg.h>
+#include <windows.h>
+#include <tlhelp32.h>
+#include <pdh.h>
+#include <pdhmsg.h>
 
 #include <atomic>
 #include <thread>
 #include <unordered_map>
 #include <vector>
 #include <cstdio>
+#include <cwchar>
+#include <iterator>
 
 #pragma comment(lib, "pdh.lib")
 
@@ -45,7 +47,7 @@ namespace
 			if (PdhOpenQueryW(nullptr, 0, &m_Query) != ERROR_SUCCESS) { m_Query = nullptr; return false; }
 
 			wchar_t path[128];
-			swprintf_s(path, L"\\GPU Engine(pid_%lu_*engtype_3D)\\Utilization Percentage", GetCurrentProcessId());
+			std::swprintf(path, std::size(path), L"\\GPU Engine(pid_%lu_*engtype_3D)\\Utilization Percentage", GetCurrentProcessId());
 			if (PdhAddEnglishCounterW(m_Query, path, 0, &m_Counter) != ERROR_SUCCESS) { Close(); return false; }
 
 			PdhCollectQueryData(m_Query); 
