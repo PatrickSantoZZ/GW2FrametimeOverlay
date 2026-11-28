@@ -194,7 +194,7 @@ void RenderOverlay()
 	Stats.Tick(); 
 
 	// Background sampling (GPU counters, thread times) - make sure it runs ONL when overlay is visible
-	Sampler::SetPaused(!g_Cfg.ShowOverlay);
+	Sampler::SetPaused(!g_Cfg.ShowOverlay || (g_Cfg.OnlyInGameplay && NexusLink && !NexusLink->IsGameplay));
 	if (!g_Cfg.ShowOverlay) return;
 	if (g_Cfg.OnlyInGameplay && NexusLink && !NexusLink->IsGameplay) return;
 
@@ -224,8 +224,12 @@ void RenderOverlay()
 		if (g_Cfg.ShowDetails)
 		{
 			const float gpu = Sampler::GpuUtil();
-			if (gpu >= 0.0f) ImGui::TextDisabled("GPU %3.0f%%  CPU-Thread %3.0f%%", gpu, Sampler::MaxThreadUtil());
-			else ImGui::TextDisabled("GPU  n/a  CPU-Thread %3.0f%%", Sampler::MaxThreadUtil());
+			const float cpu = Sampler::MaxThreadUtil();
+			if (gpu >= 0) ImGui::TextDisabled("GPU %3.0f%%", gpu);
+			else ImGui::TextDisabled("GPU n/a");
+			ImGui::SameLine();
+			if (cpu >= 0) ImGui::TextDisabled("CPU-thread %3.0f%%", cpu);
+			else ImGui::TextDisabled("CPU-thread n/a");
 		}
 
 		// Remember position after the user dragged it around >:c 
@@ -303,7 +307,7 @@ void AddonLoad(AddonAPI_t* aApi)
 
 	LoadSettings();
 	Sampler::SetThresholds(g_Cfg.GpuThreshold, g_Cfg.CpuThreshold);
-	Sampler::SetPaused(!g_Cfg.ShowOverlay);
+	Sampler::SetPaused(!g_Cfg.ShowOverlay || (g_Cfg.OnlyInGameplay && NexusLink && !NexusLink->IsGameplay));
 	Sampler::Start();
 
 	APIDefs->GUI_Register(RT_Render, RenderOverlay);
@@ -325,4 +329,5 @@ void AddonUnload()
 	Sampler::Stop();
 	SaveSettings();
 	NexusLink = nullptr;
+	APIDefs = nullptr;
 }
