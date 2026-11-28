@@ -3,7 +3,8 @@ project(GW2FrametimeOverlay LANGUAGES CXX)
 if(NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
   message(FATAL_ERROR "A 64-bit Windows target is required; use an x64 MinGW toolchain on Linux.")
 endif()
-add_library(GW2FrametimeOverlay SHARED src/entry.cpp src/Sampler.cpp
+file(GLOB addon_sources CONFIGURE_DEPENDS src/*.cpp)
+add_library(GW2FrametimeOverlay SHARED ${addon_sources}
   src/imgui/imgui.cpp src/imgui/imgui_draw.cpp
   src/imgui/imgui_widgets.cpp src/imgui/imgui_tables.cpp)
 target_compile_features(GW2FrametimeOverlay PRIVATE cxx_std_20)
