@@ -265,3 +265,6 @@ __pycache__/
 .vs
 out
 x64
+
+# CMake build output
+/build/

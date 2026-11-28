@@ -28,3 +28,16 @@ A small, read-only overlay for **Guild Wars 2** that shows how your game is actu
 
 ## Installation
 Copy `GW2FrametimeOverlay.dll` into `Guild Wars 2/addons/` and enable it in Nexus.
+
+## Build with CMake
+Initialize the existing pinned dependencies with `git submodule update --init --recursive`.
+On Linux, install CMake, Ninja and an x86_64 MinGW C++20 compiler, then run:
+
+```sh
+cmake -S . -B build -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/mingw64.cmake -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+```
+
+The DLL is `build/GW2FrametimeOverlay.dll`. MinGW runtimes are statically linked;
+Windows system/UCRT and PDH libraries remain system dependencies. The existing
+Visual Studio project is still supported.
