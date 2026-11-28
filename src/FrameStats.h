@@ -1,11 +1,13 @@
 ///----------------------------------------------------------------------------------------------------
 /// Name         :  FrameStats.h
-/// Description  :  Frame time history, average FPS and 1% low. Fed once per frame from the render
+/// Description  :  Frame time history, average FPS and reciprocal P99 low. Fed once per frame from the render
 ///----------------------------------------------------------------------------------------------------
 
 #pragma once
 
-#include <Windows.h>
+#include <chrono>
+#include <cmath>
+#include <limits>
 #include <algorithm>
 #include <vector>
 
@@ -17,30 +19,28 @@ public:
 
 	FrameStats()
 	{
-		LARGE_INTEGER f; QueryPerformanceFrequency(&f);
-		m_Freq = (double)f.QuadPart;
 		m_History.assign(HISTORY_SIZE, 0.0f);
+		m_Scratch.reserve(HISTORY_SIZE);
 	}
 
-	/// Call exactly once per frame no more no less
+	void ResetClock() { m_Last = Clock::time_point{}; }
 	void Tick()
 	{
-		LARGE_INTEGER now; QueryPerformanceCounter(&now);
-		if (m_Last.QuadPart == 0) { m_Last = now; return; }
-
-		const float ms = (float)((now.QuadPart - m_Last.QuadPart) * 1000.0 / m_Freq);
+		const auto now = Clock::now();
+		if (m_Last != Clock::time_point{})
+			RecordMs(std::chrono::duration<float, std::milli>(now - m_Last).count());
 		m_Last = now;
+	}
 
-		// Ignore huge gaps (alt-tab, loading screens) so they don't fuck with the stats
-		if (ms <= 0.0f || ms > 1000.0f) return;
-
+	// Keep real long stalls. Hidden/loading gaps are excluded by ResetClock.
+	void RecordMs(float ms)
+	{
+		if (!std::isfinite(ms) || ms <= 0) return;
 		m_Graph[m_GraphPos] = ms;
 		m_GraphPos = (m_GraphPos + 1) % GRAPH_SIZE;
-
 		m_History[m_HistPos] = ms;
 		m_HistPos = (m_HistPos + 1) % HISTORY_SIZE;
 		if (m_HistCount < HISTORY_SIZE) m_HistCount++;
-
 		m_AccumMs += ms;
 		m_AccumFrames++;
 		if (m_AccumMs >= UPDATE_MS) Recompute();
@@ -66,7 +66,7 @@ private:
 		m_AccumFrames = 0;
 
 		m_Scratch.clear();
-		float total = 0.0f;
+		double total = 0.0;
 		for (int i = 0; i < m_HistCount && total < WINDOW_MS; i++)
 		{
 			const float ms = m_History[(m_HistPos - 1 - i + HISTORY_SIZE) % HISTORY_SIZE];
@@ -84,12 +84,14 @@ private:
 
 			float gmax = 0.0f;
 			for (float v : m_Graph) gmax = (std::max)(gmax, v);
-			m_GraphMax = (std::max)(gmax * 1.1f, m_FrameTimeMs * 2.0f);
+			m_GraphMax = static_cast<float>(std::min<double>(
+				std::numeric_limits<float>::max(),
+				std::max(double(gmax) * 1.1, double(m_FrameTimeMs) * 2.0)));
 		}
 	}
 
-	double             m_Freq = 1.0;
-	LARGE_INTEGER      m_Last{};
+	using Clock = std::chrono::steady_clock;
+	Clock::time_point m_Last{};
 
 	float              m_Graph[GRAPH_SIZE] = {};
 	int                m_GraphPos = 0;
@@ -99,7 +101,7 @@ private:
 	int                m_HistCount = 0;
 	std::vector<float> m_Scratch;
 
-	float              m_AccumMs = 0.0f;
+	double             m_AccumMs = 0.0f;
 	int                m_AccumFrames = 0;
 
 	float              m_Fps = 0.0f;

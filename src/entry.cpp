@@ -191,12 +191,14 @@ static void DrawBadge(EBottleneck b)
 ///----------------------------------------------------------------------------------------------------
 void RenderOverlay()
 {
-	Stats.Tick(); 
-
 	// Background sampling (GPU counters, thread times) - make sure it runs ONL when overlay is visible
 	Sampler::SetPaused(!g_Cfg.ShowOverlay);
-	if (!g_Cfg.ShowOverlay) return;
-	if (g_Cfg.OnlyInGameplay && NexusLink && !NexusLink->IsGameplay) return;
+	if (!g_Cfg.ShowOverlay || (g_Cfg.OnlyInGameplay && NexusLink && !NexusLink->IsGameplay))
+	{
+		Stats.ResetClock();
+		return;
+	}
+	Stats.Tick();
 
 	ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
 		ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoCollapse |
@@ -301,6 +303,7 @@ void AddonLoad(AddonAPI_t* aApi)
 
 	NexusLink = (NexusLinkData_t*)APIDefs->DataLink_Get(DL_NEXUS_LINK);
 
+	Stats = FrameStats{};
 	LoadSettings();
 	Sampler::SetThresholds(g_Cfg.GpuThreshold, g_Cfg.CpuThreshold);
 	Sampler::SetPaused(!g_Cfg.ShowOverlay);
