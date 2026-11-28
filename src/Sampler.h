@@ -22,7 +22,7 @@ namespace Sampler
 	/// GPU 3D engine utilization of this process in percent, or -1 if counters are unavailable.
 	float GpuUtil();
 
-	/// CPU usage of the busiest game thread in percent of one core.
+	/// CPU usage of the busiest game thread in percent of one core, or -1 if unavailable.
 	float MaxThreadUtil();
 
 	EBottleneck Bottleneck();

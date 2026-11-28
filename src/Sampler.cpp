@@ -28,7 +28,7 @@ namespace
 	HANDLE             s_StopEvent = nullptr;
 
 	std::atomic<float> s_GpuUtil{ -1.0f };
-	std::atomic<float> s_MaxThreadUtil{ 0.0f };
+	std::atomic<float> s_MaxThreadUtil{ -1.0f };
 	std::atomic<int>   s_Bottleneck{ (int)EBottleneck::Unknown };
 	std::atomic<float> s_GpuThreshold{ 90.0f };
 	std::atomic<float> s_CpuThreshold{ 85.0f };
@@ -97,7 +97,11 @@ namespace
 			for (auto& [tid, info] : m_Threads) CloseHandle(info.Handle);
 		}
 
-		void Reset() { m_LastQpc.QuadPart = 0; }
+		void Reset() {
+			for (auto& [tid, info] : m_Threads) CloseHandle(info.Handle);
+			m_Threads.clear();
+			m_LastQpc.QuadPart = 0;
+		}
 
 		float Read(DWORD aIgnoreTid)
 		{
@@ -109,15 +113,17 @@ namespace
 			m_LastQpc = now;
 
 			HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
-			if (snap == INVALID_HANDLE_VALUE) return 0.0f;
+			if (snap == INVALID_HANDLE_VALUE) { Reset(); return -1.0f; }
+			struct Snapshot { HANDLE h; ~Snapshot() { CloseHandle(h); } } snapshot{snap};
 
 			for (auto& [tid, info] : m_Threads) info.Seen = false;
 
 			const DWORD pid = GetCurrentProcessId();
 			double best = 0.0;
+			bool valid = false;
 
 			THREADENTRY32 te{ sizeof(te) };
-			for (BOOL ok = Thread32First(snap, &te); ok; ok = Thread32Next(snap, &te))
+			for (BOOL found = Thread32First(snap, &te); found; found = Thread32Next(snap, &te))
 			{
 				if (te.th32OwnerProcessID != pid || te.th32ThreadID == aIgnoreTid) continue;
 
@@ -126,21 +132,26 @@ namespace
 				{
 					HANDLE h = OpenThread(THREAD_QUERY_LIMITED_INFORMATION, FALSE, te.th32ThreadID);
 					if (!h) continue;
-					it = m_Threads.emplace(te.th32ThreadID, Info{ h, ThreadTime(h), true }).first;
+					ULONGLONG t = 0;
+					const bool ok = ThreadTime(h, t);
+					try { it = m_Threads.emplace(te.th32ThreadID, Info{ h, t, true, ok }).first; }
+					catch (...) { CloseHandle(h); throw; }
 					continue; // no delta yet
 				}
 
 				Info& info = it->second;
 				info.Seen = true;
-				const ULONGLONG t = ThreadTime(info.Handle);
-				if (wall100ns > 0.0)
+				ULONGLONG t = 0;
+				const bool ok = ThreadTime(info.Handle, t);
+				if (ok && info.Valid && t >= info.Last && wall100ns > 0.0)
 				{
 					const double pct = (double)(t - info.Last) / wall100ns * 100.0;
 					if (pct > best) best = pct;
+					valid = true;
 				}
 				info.Last = t;
+				info.Valid = ok;
 			}
-			CloseHandle(snap);
 
 			for (auto it = m_Threads.begin(); it != m_Threads.end();)
 			{
@@ -148,18 +159,19 @@ namespace
 				else ++it;
 			}
 
-			return best > 100.0 ? 100.0f : (float)best;
+			return valid ? (best > 100.0 ? 100.0f : (float)best) : -1.0f;
 		}
 
 	private:
-		struct Info { HANDLE Handle; ULONGLONG Last; bool Seen; };
+		struct Info { HANDLE Handle; ULONGLONG Last; bool Seen; bool Valid; };
 
-		static ULONGLONG ThreadTime(HANDLE h)
+		static bool ThreadTime(HANDLE h, ULONGLONG& value)
 		{
 			FILETIME c, e, k, u;
-			if (!GetThreadTimes(h, &c, &e, &k, &u)) return 0;
+			if (!GetThreadTimes(h, &c, &e, &k, &u)) return false;
 			auto toU64 = [](const FILETIME& ft) { return ((ULONGLONG)ft.dwHighDateTime << 32) | ft.dwLowDateTime; };
-			return toU64(k) + toU64(u);
+			value = toU64(k) + toU64(u);
+			return e.dwHighDateTime == 0 && e.dwLowDateTime == 0;
 		}
 
 		static LONGLONG Freq()
@@ -177,7 +189,7 @@ namespace
 		const bool gpuKnown = aGpu >= 0.0f;
 		if (gpuKnown && aGpu >= s_GpuThreshold.load()) return EBottleneck::GPU;
 		if (aCpu >= s_CpuThreshold.load())             return EBottleneck::CPU;
-		return gpuKnown ? EBottleneck::Limit : EBottleneck::Unknown;
+		return gpuKnown && aCpu >= 0.0f ? EBottleneck::Limit : EBottleneck::Unknown;
 	}
 
 	void Worker()
@@ -189,7 +201,7 @@ namespace
 		ThreadCpu cpu;
 		const DWORD selfTid = GetCurrentThreadId();
 
-		float gpuAvg = -1.0f, cpuAvg = 0.0f;
+		float gpuAvg = -1.0f, cpuAvg = -1.0f;
 		EBottleneck shown = EBottleneck::Unknown, pending = EBottleneck::Unknown;
 		int pendingCount = 0;
 
@@ -204,7 +216,7 @@ namespace
 					gpu.Close();
 					gpuOk = false;
 					s_GpuUtil.store(-1.0f);
-					s_MaxThreadUtil.store(0.0f);
+					s_MaxThreadUtil.store(-1.0f);
 					s_Bottleneck.store((int)EBottleneck::Unknown);
 					wasPaused = true;
 				}
@@ -215,7 +227,7 @@ namespace
 				gpuOk = gpu.Open();
 				gpuRetry = 0;
 				cpu.Reset();
-				gpuAvg = -1.0f; cpuAvg = 0.0f;
+				gpuAvg = -1.0f; cpuAvg = -1.0f;
 				shown = pending = EBottleneck::Unknown; pendingCount = 0;
 				wasPaused = false;
 				continue; 
@@ -227,8 +239,9 @@ namespace
 
 			gpuAvg = (g < 0.0f) ? -1.0f : (gpuAvg < 0.0f ? g : gpuAvg + SMOOTHING * (g - gpuAvg));
 
-			const float c = cpu.Read(selfTid);
-			cpuAvg += SMOOTHING * (c - cpuAvg);
+			float c = -1.0f;
+			try { c = cpu.Read(selfTid); } catch (...) { cpu.Reset(); }
+			cpuAvg = c < 0 ? -1 : cpuAvg < 0 ? c : cpuAvg + SMOOTHING * (c - cpuAvg);
 
 			s_GpuUtil.store(gpuAvg);
 			s_MaxThreadUtil.store(cpuAvg);
@@ -248,9 +261,16 @@ namespace Sampler
 	void Start()
 	{
 		if (s_Thread.joinable()) return;
+		s_GpuUtil.store(-1);
+		s_MaxThreadUtil.store(-1);
+		s_Bottleneck.store((int)EBottleneck::Unknown);
 		s_StopEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
 		if (!s_StopEvent) return;
-		s_Thread = std::thread(Worker);
+		try { s_Thread = std::thread([] { try { Worker(); } catch (...) {
+			s_GpuUtil.store(-1); s_MaxThreadUtil.store(-1);
+			s_Bottleneck.store((int)EBottleneck::Unknown);
+		} }); }
+		catch (...) { CloseHandle(s_StopEvent); s_StopEvent = nullptr; }
 	}
 
 	void Stop()
