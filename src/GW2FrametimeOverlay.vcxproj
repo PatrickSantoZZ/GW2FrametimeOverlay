@@ -101,6 +101,7 @@
   <ItemGroup>
     <ClInclude Include="FrameStats.h" />
     <ClInclude Include="Sampler.h" />
+    <ClInclude Include="LinuxGpu.h" />
     <ClInclude Include="imgui\imconfig.h" />
     <ClInclude Include="imgui\imgui.h" />
     <ClInclude Include="imgui\imgui_internal.h" />
@@ -112,6 +113,7 @@
   <ItemGroup>
     <ClCompile Include="entry.cpp" />
     <ClCompile Include="Sampler.cpp" />
+    <ClCompile Include="LinuxGpu.cpp" />
     <ClCompile Include="imgui\imgui.cpp" />
     <ClCompile Include="imgui\imgui_draw.cpp" />
     <ClCompile Include="imgui\imgui_tables.cpp" />

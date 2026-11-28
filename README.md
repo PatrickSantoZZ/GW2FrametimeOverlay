@@ -28,3 +28,18 @@ A small, read-only overlay for **Guild Wars 2** that shows how your game is actu
 
 ## Installation
 Copy `GW2FrametimeOverlay.dll` into `Guild Wars 2/addons/` and enable it in Nexus.
+
+## Linux/Wine GPU telemetry
+Under Wine, GPU usage first comes from Linux DRM process graphics/compute engine
+counters. Duplicated client fds are deduplicated, client activity is combined per
+engine, and capacity is normalized. The busiest engine represents overlapping engines.
+The displayed source identifies the scope. The sysfs fallback is **whole-device**
+activity, including other applications and frame generation; it is not GW2-only usage.
+Unsupported counters or an unidentified multi-GPU setup show unavailable readings.
+
+Discovery and telemetry run on the existing 500 ms worker, with bounded enumeration
+cached for five seconds. Wine process identity uses executable name and creation
+time against explicit Linux PIDs, since `/proc/self` can resolve to wineserver.
+Ambiguous identity fails closed. The default Wine `Z:` mapping must expose `/proc`
+and `/sys`. No game-memory reads, game signatures or new render hooks are used.
+See the [DRM counter specification](https://www.kernel.org/doc/html/latest/gpu/drm-usage-stats.html).

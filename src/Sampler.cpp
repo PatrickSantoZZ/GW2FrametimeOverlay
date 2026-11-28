@@ -15,6 +15,8 @@
 #include <unordered_map>
 #include <vector>
 #include <cstdio>
+#include <chrono>
+#include <iterator>
 
 #pragma comment(lib, "pdh.lib")
 
@@ -33,6 +35,7 @@ namespace
 	std::atomic<float> s_GpuThreshold{ 90.0f };
 	std::atomic<float> s_CpuThreshold{ 85.0f };
 	std::atomic<bool>  s_Paused{ false };
+	std::atomic<GpuSource> s_Source{ GpuSource::Unavailable };
 
 	class GpuCounter
 	{
@@ -180,16 +183,35 @@ namespace
 		return gpuKnown ? EBottleneck::Limit : EBottleneck::Unknown;
 	}
 
+	LinuxGpu::Identity Identity()
+	{
+		wchar_t path[32768]{};
+		const DWORD count = GetModuleFileNameW(nullptr, path, static_cast<DWORD>(std::size(path)));
+		std::wstring file(path, count);
+		file = file.substr(file.find_last_of(L"\\/") + 1);
+		const int length = WideCharToMultiByte(CP_UTF8, 0, file.data(), static_cast<int>(file.size()), nullptr, 0, nullptr, nullptr);
+		std::string name(length, '\0');
+		WideCharToMultiByte(CP_UTF8, 0, file.data(), static_cast<int>(file.size()), name.data(), length, nullptr, nullptr);
+		FILETIME created{}, exited{}, kernel{}, user{};
+		double seconds = 0;
+		if (GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user))
+			seconds = double((uint64_t(created.dwHighDateTime) << 32) | created.dwLowDateTime) / 1e7 - 11644473600.0;
+		return { name, seconds };
+	}
+
 	void Worker()
 	{
 		GpuCounter gpu;
-		bool gpuOk = gpu.Open();
+		const bool wine = GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version") != nullptr;
+		LinuxGpu::Reader linuxGpu(Identity());
+		bool gpuOk = !wine && gpu.Open();
 		int  gpuRetry = 0;
 
 		ThreadCpu cpu;
 		const DWORD selfTid = GetCurrentThreadId();
 
 		float gpuAvg = -1.0f, cpuAvg = 0.0f;
+		GpuSource previousSource = GpuSource::Unavailable;
 		EBottleneck shown = EBottleneck::Unknown, pending = EBottleneck::Unknown;
 		int pendingCount = 0;
 
@@ -206,13 +228,15 @@ namespace
 					s_GpuUtil.store(-1.0f);
 					s_MaxThreadUtil.store(0.0f);
 					s_Bottleneck.store((int)EBottleneck::Unknown);
+					s_Source.store(GpuSource::Unavailable);
 					wasPaused = true;
 				}
 				continue;
 			}
 			if (wasPaused)
 			{
-				gpuOk = gpu.Open();
+				gpuOk = !wine && gpu.Open();
+				linuxGpu.Reset();
 				gpuRetry = 0;
 				cpu.Reset();
 				gpuAvg = -1.0f; cpuAvg = 0.0f;
@@ -221,9 +245,26 @@ namespace
 				continue; 
 			}
 
-			float g = gpuOk ? gpu.Read() : -1.0f;
-			if (g < 0.0f && ++gpuRetry >= 20) { gpuOk = gpu.Open(); gpuRetry = 0; }
+			GpuSample sample;
+			try
+			{
+				if (wine)
+				{
+					const auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+					sample = linuxGpu.Read(static_cast<uint64_t>(ns));
+				}
+				else
+				{
+					sample.percent = gpuOk ? gpu.Read() : -1.0f;
+					if (sample.percent >= 0) sample.source = GpuSource::WindowsProcess;
+				}
+			}
+			catch (...) { sample = {}; }
+			const float g = sample.percent;
+			if (!wine && g < 0.0f && ++gpuRetry >= 20) { gpuOk = gpu.Open(); gpuRetry = 0; }
 			if (g >= 0.0f) gpuRetry = 0;
+			if (sample.source != previousSource) gpuAvg = -1;
+			previousSource = sample.source;
 
 			gpuAvg = (g < 0.0f) ? -1.0f : (gpuAvg < 0.0f ? g : gpuAvg + SMOOTHING * (g - gpuAvg));
 
@@ -232,6 +273,7 @@ namespace
 
 			s_GpuUtil.store(gpuAvg);
 			s_MaxThreadUtil.store(cpuAvg);
+			s_Source.store(sample.source);
 
 			const EBottleneck now = Classify(gpuAvg, cpuAvg);
 			if (now == shown) { pendingCount = 0; }
@@ -264,6 +306,17 @@ namespace Sampler
 
 	float       GpuUtil()       { return s_GpuUtil.load(); }
 	float       MaxThreadUtil() { return s_MaxThreadUtil.load(); }
+	GpuSource Source() { return s_Source.load(); }
+	const char* SourceName()
+	{
+		switch (Source())
+		{
+		case GpuSource::WindowsProcess: return "Windows GPU engine (process)";
+		case GpuSource::LinuxProcess: return "Linux DRM engine (process)";
+		case GpuSource::LinuxDevice: return "Linux GPU activity (whole device)";
+		default: return "GPU counters unavailable";
+		}
+	}
 	EBottleneck Bottleneck()    { return (EBottleneck)s_Bottleneck.load(); }
 
 	void SetThresholds(float aGpu, float aCpu)
