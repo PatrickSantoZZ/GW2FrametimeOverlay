@@ -162,9 +162,9 @@ static BadgeStyle StyleFor(EBottleneck b)
 {
 	switch (b)
 	{
-	case EBottleneck::CPU: return { "CPU", IM_COL32(70, 140, 230, 255), "CPU bound: a game thread is maxed out.\nHelps: lower character model limit/quality, reflections, shadows.\nResolution / render sampling won't help much." };
-	case EBottleneck::GPU: return { "GPU", IM_COL32(220, 70, 70, 255), "GPU bound: the graphics card is maxed out.\nLower: resolution / render sampling, shadows, post-processing, reflections." };
-	case EBottleneck::Limit: return { "LIM", IM_COL32(130, 130, 130, 255), "Limited: neither CPU nor GPU is maxed.\nUsually the FPS cap, V-Sync or the monitor refresh rate." };
+	case EBottleneck::CPU: return { "CPU", IM_COL32(70, 140, 230, 255), "High busiest-thread usage suggests CPU pressure.\nA utilization heuristic; it cannot identify every stall." };
+	case EBottleneck::GPU: return { "GPU", IM_COL32(220, 70, 70, 255), "High sampled GPU activity suggests GPU pressure.\nA utilization heuristic; it cannot identify every stall." };
+	case EBottleneck::Limit: return { "WAIT", IM_COL32(130, 130, 130, 255), "Neither sampled counter is saturated.\nCould be a cap, synchronization, I/O or another wait; cause is unknown." };
 	default: return { " ? ", IM_COL32(90, 90, 90, 255), "Not enough data yet, or GPU counters are unavailable on this system." };
 	}
 }
@@ -173,7 +173,7 @@ static void DrawBadge(EBottleneck b)
 {
 	const BadgeStyle s = StyleFor(b);
 	const ImVec2 pad(6.0f, 3.0f);
-	const ImVec2 text = ImGui::CalcTextSize("GPU"); 
+	const ImVec2 text = ImGui::CalcTextSize("WAIT");
 	const ImVec2 size(text.x + pad.x * 2.0f, text.y + pad.y * 2.0f);
 	const ImVec2 p = ImGui::GetCursorScreenPos();
 
@@ -211,8 +211,8 @@ void RenderOverlay()
 		DrawBadge(Sampler::Bottleneck());
 		ImGui::SameLine();
 		ImGui::BeginGroup();
-		ImGui::Text("%4.0f FPS  %5.2f ms", Stats.Fps(), Stats.FrameTimeMs());
-		ImGui::TextDisabled("1%% low %4.0f", Stats.OnePercentLow());
+		ImGui::Text("%4.0f game FPS  %5.2f ms", Stats.Fps(), Stats.FrameTimeMs());
+		ImGui::TextDisabled("P99 low %4.0f", Stats.OnePercentLow());
 		ImGui::EndGroup();
 
 		if (g_Cfg.ShowGraph)
@@ -254,7 +254,8 @@ void RenderOptions()
 	changed |= ImGui::IsItemDeactivatedAfterEdit();
 
 	ImGui::Separator();
-	ImGui::Text("Bottleneck detection");
+	ImGui::Text("Utilization hints (not a stall diagnosis)");
+	ImGui::TextWrapped("Game FPS counts Nexus render callbacks, excluding LSFG generated frames. P99 low is the reciprocal of the 99th percentile frame time, not an average of the slowest 1%%.");
 	bool th = false;
 	ImGui::SliderFloat("GPU bound above", &g_Cfg.GpuThreshold, 50.0f, 100.0f, "%.0f%%");
 	th |= ImGui::IsItemDeactivatedAfterEdit();

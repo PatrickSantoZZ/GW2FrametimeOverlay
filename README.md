@@ -11,12 +11,12 @@ A small, read-only overlay for **Guild Wars 2** that shows how your game is actu
 * This addon only **reads** values. It does not patch, hook or change anything in the game.
 
 ## Features
-* **FPS, frame time and 1% low** (99th percentile frame time over the last 5 seconds), updated twice per second.
+* **Game FPS, frame time and P99 low** (99th percentile frame time over the last 5 seconds), updated twice per second.
 * **Frame time graph** of the last 240 frames, so stutters are visible at a glance.
 * **Bottleneck badge:**
-  * **CPU** (blue): the busiest game thread is maxed out. Resolution won't help; character model limit/quality, reflections and shadows will.
-  * **GPU** (red): the graphics card's 3D engine is maxed out. Lower resolution, render sampling, shadows, post-processing.
-  * **LIM** (grey): neither is maxed. You're at your FPS cap, V-Sync or monitor refresh rate.
+  * **CPU** (blue): high busiest-thread usage suggests CPU pressure.
+  * **GPU** (red): high GPU engine activity suggests GPU pressure.
+  * **WAIT** (grey): neither sampled counter is saturated. Possible causes include caps, synchronization, I/O and other waits; this does not establish a specific cause.
 * Thresholds are adjustable in the options.
 * Movable or locked (click-through), adjustable background opacity, optional "only in gameplay".
 * Toggle keybind: **ALT+SHIFT+F** (rebindable in Nexus).
@@ -28,3 +28,7 @@ A small, read-only overlay for **Guild Wars 2** that shows how your game is actu
 
 ## Installation
 Copy `GW2FrametimeOverlay.dll` into `Guild Wars 2/addons/` and enable it in Nexus.
+
+Game FPS measures Nexus render callback intervals, excluding generated frames such as LSFG.
+P99 low is the reciprocal of the 99th-percentile frame time, not the average of the
+slowest 1%. Utilization hints cannot identify every stall.
