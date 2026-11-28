@@ -226,6 +226,7 @@ void RenderOverlay()
 			const float gpu = Sampler::GpuUtil();
 			if (gpu >= 0.0f) ImGui::TextDisabled("GPU %3.0f%%  CPU-Thread %3.0f%%", gpu, Sampler::MaxThreadUtil());
 			else ImGui::TextDisabled("GPU  n/a  CPU-Thread %3.0f%%", Sampler::MaxThreadUtil());
+			ImGui::TextDisabled("%s", Sampler::SourceName());
 		}
 
 		// Remember position after the user dragged it around >:c 

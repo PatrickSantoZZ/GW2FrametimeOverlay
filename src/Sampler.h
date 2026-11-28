@@ -5,6 +5,7 @@
 ///----------------------------------------------------------------------------------------------------
 
 #pragma once
+#include "LinuxGpu.h"
 
 enum class EBottleneck : int
 {
@@ -19,8 +20,10 @@ namespace Sampler
 	void Start();
 	void Stop();
 
-	/// GPU 3D engine utilization of this process in percent, or -1 if counters are unavailable.
+	/// GPU activity in percent, or -1 if unavailable. Source() identifies process/device scope.
 	float GpuUtil();
+	GpuSource Source();
+	const char* SourceName();
 
 	/// CPU usage of the busiest game thread in percent of one core.
 	float MaxThreadUtil();
