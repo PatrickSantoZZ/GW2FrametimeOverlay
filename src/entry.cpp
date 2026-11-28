@@ -6,6 +6,7 @@
 
 #include <Windows.h>
 #include <filesystem>
+#include <cmath>
 #include <fstream>
 #include <string>
 #include "nexus/Nexus.h"
@@ -98,14 +99,20 @@ static std::string JsonValue(const std::string& json, const char* key)
 static void ReadBool(const std::string& json, const char* key, bool& out)
 {
 	const std::string v = JsonValue(json, key);
-	if (!v.empty()) out = v == "true";
+	if (v == "true") out = true;
+	else if (v == "false") out = false;
 }
 
 static void ReadFloat(const std::string& json, const char* key, float& out, float lo, float hi)
 {
 	const std::string v = JsonValue(json, key);
 	if (v.empty()) return;
-	try { out = std::stof(v); } catch (...) { return; }
+	try {
+		size_t used = 0;
+		const float value = std::stof(v, &used);
+		if (used != v.size() || !std::isfinite(value)) return;
+		out = value;
+	} catch (...) { return; }
 	if (out < lo) out = lo;
 	if (out > hi) out = hi;
 }
@@ -138,7 +145,10 @@ static void SaveSettings()
 	std::filesystem::create_directories(path.parent_path(), ec);
 
 	auto b = [](bool v) { return v ? "true" : "false"; };
-	std::ofstream file(path, std::ios::trunc);
+	auto temporary = path;
+	temporary += ".tmp";
+	std::ofstream file(temporary, std::ios::trunc);
+	if (!file) return;
 	file << "{\n"
 	     << "  \"showOverlay\": " << b(g_Cfg.ShowOverlay) << ",\n"
 	     << "  \"locked\": " << b(g_Cfg.Locked) << ",\n"
@@ -151,6 +161,11 @@ static void SaveSettings()
 	     << "  \"posX\": " << g_Cfg.PosX << ",\n"
 	     << "  \"posY\": " << g_Cfg.PosY << "\n"
 	     << "}\n";
+	file.flush();
+	const bool good = file.good();
+	file.close();
+	if (good && !file.fail())
+		MoveFileExW(temporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
 }
 
 ///----------------------------------------------------------------------------------------------------
@@ -301,6 +316,7 @@ void AddonLoad(AddonAPI_t* aApi)
 
 	NexusLink = (NexusLinkData_t*)APIDefs->DataLink_Get(DL_NEXUS_LINK);
 
+	g_Cfg = Settings{};
 	LoadSettings();
 	Sampler::SetThresholds(g_Cfg.GpuThreshold, g_Cfg.CpuThreshold);
 	Sampler::SetPaused(!g_Cfg.ShowOverlay);
